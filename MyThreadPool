@@ -1,0 +1,125 @@
+package edu.sxu.test;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * @author YangXianWei
+ * @since 2025-08-06 15:24
+ */
+public class MyThreadPool {
+
+    private int coreSize; //核心线程数量
+    private int maxSize; //最大线程数量
+
+    //    由用户传来一个阻塞队列 让它确定阻塞的任务队列的大小
+    private BlockingQueue<Runnable> blockingQueue;
+    //    核心线程是要一直运行的  辅助线程当阻塞的任务队列空了的话  那么我的辅助线程结束就行了
+    private TimeUnit timeUnit ;
+
+    //   超时时间
+    private int timeout;
+
+
+    public MyThreadPool(int coreSize, int maxSize, BlockingQueue<Runnable> blockingQueue, TimeUnit timeUnit, int timeout) {
+        this.coreSize = coreSize;
+        this.maxSize = maxSize;
+        this.blockingQueue = blockingQueue;
+        this.timeUnit = timeUnit;
+        this.timeout = timeout;
+    }
+
+
+    //    核心线程的队列
+    List<Thread> coreThreadList = new ArrayList<>();
+
+    //    辅助线程的队列
+    List<Thread> supportThreadList = new ArrayList<>();
+
+
+    class CoreThread extends Thread {
+        @Override
+        public void run() {
+//            核心线程一直要执行的任务
+            while (true) {
+                try {
+                    Runnable take = blockingQueue.take();
+                    take.run();
+                } catch (InterruptedException e) {
+                    e.printStackTrace();
+                }
+            }
+        }
+    }
+
+    /**
+     * 这是辅助线程要执行的核心任务 这个辅助线程不是一直要运行的 当阻塞的任务队列没值 是要推出的
+     */
+    class SupportThread extends Thread {
+        @Override
+        public void run() {
+//            核心线程一直要执行的任务
+            while (true) {
+                try {
+                    Runnable take = blockingQueue.poll(timeout, timeUnit);
+                    if (take == null){
+                        System.out.println("阻塞队列空了  我要退出了:"+Thread.currentThread().getName());
+                        break;
+                    };
+                    take.run();
+                } catch (InterruptedException e) {
+                    e.printStackTrace();
+                }
+            }
+        }
+    }
+
+    /**
+     * 这是我们提交任务后 线程池的一个总的执行流程
+     * @param command
+     */
+    public void execute(Runnable command){
+        if (coreThreadList.size() < coreSize) {
+            CoreThread coreThread = new CoreThread();
+            coreThreadList.add(coreThread);
+            coreThread.start();
+        }
+//        创建完一个线程后 开始往队列里面添加
+        if (blockingQueue.offer(command)) {
+            return;
+        }
+//        当阻塞队列 满了的时候  就走到在这  这时候 我们就得用到辅助线程了
+        if (coreThreadList.size() + supportThreadList.size() < maxSize){
+            SupportThread supportThread = new SupportThread();
+            supportThreadList.add(supportThread);
+            supportThread.start();
+        }
+//        走到这  说明都满了 那么就要执行拒绝策略了
+        if (!blockingQueue.offer(command)){
+            throw new RuntimeException("阻塞队列满了 ，辅助线程数量也满了 执行不过来了");
+        }
+
+    }
+}
+
+
+
+
+class MyDemo{
+    public static void main(String[] args) {
+        MyThreadPool threadPool = new MyThreadPool(2, 4, new ArrayBlockingQueue<>(2), TimeUnit.SECONDS, 1);
+        for (int i = 0; i < 4; i++) {
+            threadPool.execute(()->{
+                System.out.println("我是被谁执行的呢?:"+Thread.currentThread().getName());
+                try {
+                    Thread.sleep(1400);
+                } catch (InterruptedException e) {
+                    e.printStackTrace();
+                }
+            });
+        }
+    }
+}
